@@ -1,0 +1,40 @@
+{
+  "name": "peerdrop",
+  "version": "1.0.0",
+  "description": "Private, consent-based WebRTC file sharing between browsers",
+  "main": "server.js",
+  "scripts": {
+    "start:production": "node scripts/start-production.js",
+    "check:release": "node scripts/check-release.js",
+    "setup:lan": "node scripts/setup-lan.js",
+    "start:lan": "node --env-file-if-exists=.env --env-file=.env.lan server.js",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.lan server.js",
+    "dev": "node --watch --env-file-if-exists=.env --env-file-if-exists=.env.lan server.js",
+    "check:trust": "powershell -NoProfile -File scripts/trust-windows.ps1",
+    "trust:windows": "powershell -NoProfile -File scripts/trust-windows.ps1 -Install",
+    "start:tunnel": "node --env-file-if-exists=.env scripts/start-tunnel.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test",
+    "build:assets": "node scripts/build-assets.js"
+  },
+  "keywords": [],
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "hash-wasm": "^4.13.0",
+    "helmet": "^8.3.0",
+    "lucide": "^1.84.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "esbuild": "^0.28.2",
+    "socket.io-client": "^4.8.4"
+  }
+}
