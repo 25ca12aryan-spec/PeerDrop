@@ -8,6 +8,9 @@ services:
     buildCommand: npm ci --omit=dev
     startCommand: npm run start:production
     healthCheckPath: /health
+    # Keep the assigned onrender.com hostname reachable (Render otherwise
+    # retains an existing disabled setting when this field is omitted).
+    renderSubdomainPolicy: enabled
     autoDeployTrigger: "off"
     envVars:
       - key: NODE_ENV

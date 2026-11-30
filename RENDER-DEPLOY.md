@@ -92,6 +92,35 @@ Keep credential lifetime at least as long as the session limit and allow a clock
 
 ## 5. Validate the deployed service
 
+### If the public URL shows plain "Not Found"
+
+On December 1, 2026 (India time), requests to `https://peerdrop.onrender.com/`, `/health`, `/index.html`, `/css/style.css`, and `/js/app.js` all returned:
+
+```text
+HTTP/1.1 404 Not Found
+x-render-routing: blocked-render-subdomain
+Content-Type: text/plain; charset=utf-8
+
+Not Found
+```
+
+This identifies a Render edge-routing block on that hostname, before Express receives the request. It is not evidence of a missing `GET /` handler. The GitHub repository includes lowercase `public/index.html`, `public/css`, `public/js` and assets. Local production tests prove the existing absolute static path serves the homepage, health and assets, even from a different working directory. No server route or UI rewrite was needed.
+
+To resolve the live configuration:
+
+1. In the Render dashboard, open **your actual service** and copy the URL shown beneath its name. Do not assume the service name `peerdrop` guarantees `peerdrop.onrender.com`; the assigned hostname may have a suffix. The app's `Public:` startup log is derived from configuration, so a manually incorrect `PUBLIC_ORIGIN` can print the wrong address.
+2. Under **Settings → Custom Domains → Render Subdomain**, set the service's Render subdomain to **Enabled** if you intend to use its `onrender.com` URL. If this was deliberately disabled to use a custom domain, use that custom HTTPS URL instead and keep `PUBLIC_ORIGIN` consistent.
+3. Clear a manually supplied `PUBLIC_ORIGIN` when using the default Render URL; the app will then use Render's own `RENDER_EXTERNAL_URL`. If the hostname in step 1 differs from the failing URL, retry the assigned hostname.
+4. Under **Settings → Build & Deploy**, keep **Root Directory blank** for this repository: `package.json`, `server.js` and `public/` are all at the repository root. Do not set it to `public`. Use `npm ci --omit=dev` and `npm run start:production`.
+5. The repository's `render.yaml` now explicitly sets `renderSubdomainPolicy: enabled`. For a Blueprint-managed service, commit/push that reviewed change and sync the Blueprint. A manually created service must be changed in its dashboard; pushing YAML alone does not apply it. A plain application redeploy also does not necessarily change a dashboard-only domain policy.
+6. Retry the assigned public URL and `/health`. The latter must return `{"status":"ok"}` without the `blocked-render-subdomain` header. If your dashboard already says Enabled and the assigned URL still receives that header, contact Render support with the hostname, service ID and response headers.
+
+Render documents disabled subdomains returning 404 and retaining existing policy when the YAML field is omitted: [Custom domains](https://render.com/docs/custom-domains#disabling-your-onrendercom-subdomain), [Blueprint reference](https://render.com/docs/blueprint-spec#rendersubdomainpolicy).
+
+The authenticated dashboard could not be inspected from this session, so the actual assigned hostname, Root Directory and live toggle remain to be confirmed. Local changes do not by themselves unblock the live URL. Do not weaken Helmet, origin validation or file-access rules to fix an edge-routing response.
+
+### Application checks after routing is restored
+
 1. Check HTTPS without certificate warnings on laptop and Android. `/health` should return `{"status":"ok"}`.
 2. Verify the QR/copied link starts with the public HTTPS origin, and code generation works.
 3. Pair two devices, approve a small file and compare its contents after download. Try both directions, cancellation and rejection.
