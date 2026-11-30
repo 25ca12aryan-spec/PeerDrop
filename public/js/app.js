@@ -4,18 +4,19 @@ import { FileTransfer, MEMORY_LIMIT } from './file-transfer.js';
 import { $, size, toast, fileRow, record, clearHistory } from './ui.js';
 
 const signaling = new Signaling();
-let transfer, selected = [], room, link, connected = false, ticker, shareOrigin = location.origin;
+let transfer, selected = [], room, link, connected = false, pairing = false, ticker, shareOrigin = location.origin;
 const run = fn => async (...args) => { try { await fn(...args); } catch (e) { toast(e.message); } };
 function ready() { $('send').disabled = !connected || !selected.length || !!transfer?.state; }
 function status(message) { $('transfer-status').textContent = message; }
 function reset() {
-  transfer?.fail('Connection closed.', false); peer.close(); transfer = null; connected = false; room = null;
+  transfer?.fail('Connection closed.', false); peer.close(); transfer = null; connected = false; pairing = false; room = null;
   $('device-name').textContent = 'No device connected'; $('route').textContent = 'Create or enter a code to reconnect.';
   $('disconnect').hidden = true; $('new-code').disabled = false; $('join').disabled = false;
   $('copy-code').disabled = $('copy-link').disabled = true; $('room-code').textContent = '— — — — — —';
   $('qr').getContext('2d').clearRect(0, 0, 108, 108); $('expiry').textContent = 'Create a new code to connect.'; ready();
 }
 const peer = new Peer(signaling, channel => {
+  const sessionId = peer.sessionId;
   transfer = new FileTransfer(channel, {
     status,
     offer(m) {
@@ -36,6 +37,8 @@ const peer = new Peer(signaling, channel => {
     idle() { $('incoming').close(); $('cancel').hidden = true; ready(); toast($('transfer-status').textContent); }
   });
   channel.onopen = () => {
+    if (peer.sessionId !== sessionId) return;
+    pairing = false;
     connected = true; room = null; $('device-name').textContent = 'Paired browser'; $('route').textContent = 'Encrypted · checking connection route';
     $('connection').textContent = 'Device connected'; $('disconnect').hidden = false;
     $('new-code').disabled = true; $('join').disabled = true; $('copy-code').disabled = $('copy-link').disabled = true;
@@ -43,7 +46,16 @@ const peer = new Peer(signaling, channel => {
     $('qr').getContext('2d').clearRect(0, 0, 108, 108); toast('Device connected. Ready to share.'); ready(); peer.route();
   };
 }, state => {
-  if (state === 'failed' || state === 'disconnected') { toast('Device connection lost. Pair again to retry.'); signaling.request('leave-room').catch(() => {}); reset(); }
+  if (state.startsWith('error:')) { const message = state.slice(7); const sessionId = peer.sessionId; reset(); $('connection').textContent = 'Connection failed'; $('route').textContent = message; toast(message); signaling.request('leave-room', { sessionId }).catch(() => signaling.socket.disconnect().connect()); }
+  else if (state === 'connecting') {
+    pairing = true; connected = false; room = null;
+    $('device-name').textContent = 'Connecting to device…'; $('route').textContent = 'Pairing accepted. Establishing encrypted file channel…';
+    $('disconnect').hidden = false; $('new-code').disabled = $('join').disabled = true;
+    $('copy-code').disabled = $('copy-link').disabled = true;
+    $('connection').textContent = 'Connecting devices…'; ready();
+  }
+  else if (state === 'reconnecting') { connected = false; $('connection').textContent = 'Reconnecting device…'; ready(); }
+  else if (state === 'connected') { connected = true; $('connection').textContent = 'Device connected'; ready(); }
   else if (state.includes('·')) $('route').textContent = state;
   else $('connection').textContent = state === 'connecting' ? 'Connecting devices…' : 'Device connected';
 });
@@ -64,17 +76,36 @@ signaling.on('connect', run(async () => {
     history.replaceState(null, '', location.pathname);
   } else await createRoom();
 }));
-signaling.on('paired', run(data => peer.start(data)));
+signaling.on('paired', data => {
+  try { peer.start(data); } catch (error) {
+    reset(); toast(`Could not initialize WebRTC: ${error.message}`);
+    signaling.request('leave-room', { sessionId: data.sessionId }).catch(() => signaling.socket.disconnect().connect());
+  }
+});
 signaling.on('signal', run(data => peer.signal(data)));
-signaling.on('peer-left', () => { reset(); $('connection').textContent = 'Ready to connect'; });
+signaling.on('peer-left', data => {
+  if (peer.sessionId && data?.sessionId !== peer.sessionId) return;
+  if (data?.sessionId && !peer.sessionId && !room && !pairing) return;
+  reset(); $('connection').textContent = 'Ready to connect';
+});
 signaling.on('room-expired', () => { reset(); toast('Connection code expired. Create a new code.'); });
 signaling.on('session-expired', () => { reset(); toast('Session time limit reached. Pair again to continue.'); });
 signaling.on('disconnect', () => { reset(); $('connection').textContent = 'Service disconnected'; $('connection').classList.remove('online'); toast('Signaling disconnected. Transfers stopped.'); });
 signaling.on('connect_error', () => { $('connection').textContent = 'Service unavailable'; });
 $('new-code').onclick = run(createRoom);
-$('join-form').onsubmit = run(async e => { e.preventDefault(); await signaling.request('join-room', { code: $('join-code').value.trim() }); });
+$('join-form').onsubmit = run(async e => {
+  e.preventDefault(); if (pairing || connected) return;
+  pairing = true; $('join').disabled = $('new-code').disabled = true;
+  try { await signaling.request('join-room', { code: $('join-code').value.trim() }); }
+  catch (error) { pairing = false; $('join').disabled = $('new-code').disabled = false; throw error; }
+});
 $('join-code').oninput = () => { $('join-code').value = $('join-code').value.replace(/\D/g, '').slice(0, 6); };
-$('disconnect').onclick = run(async () => { await signaling.request('leave-room'); reset(); toast('Device disconnected.'); });
+$('disconnect').onclick = run(async () => {
+  const sessionId = peer.sessionId; reset();
+  try { await signaling.request('leave-room', { sessionId }); }
+  catch { signaling.socket.disconnect().connect(); }
+  toast('Device disconnected.');
+});
 $('copy-code').onclick = run(async () => { await navigator.clipboard.writeText(room.code); toast('Code copied.'); });
 $('copy-link').onclick = run(async () => { await navigator.clipboard.writeText(link); toast('Connection link copied.'); });
 function choose(files) {

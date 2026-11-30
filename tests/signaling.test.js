@@ -13,10 +13,10 @@ test('real sockets enforce room isolation, validation, capacity and cleanup', as
     const room = await request(a, 'create-room'); assert.ok(room.ok);
     assert.equal((await request(c, 'signal', { type: 'offer', sdp: 'x' })).ok, false);
     assert.equal((await request(b, 'join-room', { code: room.code, token: '0'.repeat(64) })).ok, false);
-    assert.ok((await request(b, 'join-room', { code: room.code, token: room.token })).ok);
+    const joined = await request(b, 'join-room', { code: room.code, token: room.token }); assert.ok(joined.ok);
     assert.equal((await request(c, 'join-room', { code: room.code })).ok, false);
     assert.equal((await request(a, 'signal', { type: 'unexpected' })).ok, false);
-    const received = once(b, 'signal'); await request(a, 'signal', { type: 'offer', sdp: 'test-sdp' }); assert.equal((await received)[0].sdp, 'test-sdp');
+    const received = once(b, 'signal'); await request(a, 'signal', { type: 'offer', sdp: 'test-sdp', sessionId: joined.sessionId }); assert.equal((await received)[0].sdp, 'test-sdp');
     const left = once(b, 'peer-left'); a.disconnect(); await left;
     assert.equal((await request(c, 'join-room', { code: room.code })).ok, false);
     for (let i = 0; i < 10; i++) await request(c, 'join-room', { code: '000000' });

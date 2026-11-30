@@ -139,6 +139,28 @@ Render's **Free** services idle after 15 minutes without inbound HTTP/WebSocket 
 
 ## Local verification
 
+### Pairing-state recovery update
+
+The deployed configuration at `https://peerdrop-vtci.onrender.com/api/network` was checked and returned the matching HTTPS share origin. The observed "Disconnect the current device first" error came from a server-side occupied room, not from `PUBLIC_ORIGIN`.
+
+Previously, joining immediately set a room's guest slot while the UI displayed "No device connected" until DataChannel open. Negotiation failures could leave that slot occupied: SDP/ICE errors were only shown as toasts, and there was no deadline for a channel that never opened. Repeated Connect clicks could therefore hit the existing-room guard. Creating an unused room by itself did not block joining another room.
+
+The fix displays negotiation state immediately, allows Disconnect during negotiation, disables duplicate pairing actions, and treats same-room duplicate joins idempotently. SDP/ICE failures and channel closures now release the server room. Session IDs scope signaling and leave requests so delayed messages cannot affect a new connection. Candidate/description processing is serialized, with early candidates buffered until remote SDP exists. Client negotiation times out at 30 seconds; server reservations expire after 45 seconds unless both file channels report readiness (cleanup sweep up to ten seconds later). Transient network disconnections get an eight-second recovery window. Socket.IO reconnection creates a fresh room; old transfers are not resumed.
+
+To publish these reviewed changes, run the tests below, then:
+
+```powershell
+git add public/js/app.js public/js/signaling.js public/js/webrtc.js server/signaling.js tests/signaling.test.js tests/reconnection.test.js tests/browser/reconnect.spec.js RENDER-DEPLOY.md
+npm run check:release
+git diff --cached
+git commit -m "Fix stale pairing state and WebRTC reconnect cleanup"
+git push origin main
+```
+
+Then use Render's **Manual Deploy → Deploy latest commit**. Refresh **both** laptop and phone tabs after deployment: the session-scoped signaling protocol requires matching updated clients and server. Check that `/api/network` still names the exact assigned public URL. Pair again with a new code, approve a small file, download it, then repeat in the opposite direction.
+
+Local tests inject an SDP failure, verify both clients are released, reconnect, and compare downloaded bytes in both directions between desktop and mobile-sized Chromium contexts. Socket-level tests cover unused-room replacement, repeated joins, delayed old signals/leaves and reconnection with a new socket. Unit tests cover early ICE and negotiation timeout. These are not tests on physical Android/Windows hardware. Real cellular/Wi-Fi connectivity, Android background suspension and TURN relay allocations still need device testing. The cleanup fix reports connectivity failures accurately; it cannot make a network requiring TURN work without a configured relay. No paid services or public deployment were performed for this update.
+
 ```powershell
 npm ci
 npm test
